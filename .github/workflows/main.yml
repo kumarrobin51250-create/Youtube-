@@ -1,0 +1,86 @@
+name: Auto Create & Upload YouTube Short
+
+on:
+  schedule:
+    # Runs daily at 08:00 AM IST (02:30 UTC) and 07:00 PM IST (13:30 UTC).
+    # Adjust cron times (in UTC) as you like!
+    - cron: "30 2 * * *"
+    - cron: "30 13 * * *"
+  workflow_dispatch:
+    inputs:
+      privacy:
+        description: "Video privacy status"
+        required: false
+        default: "private"
+        type: choice
+        options:
+          - private
+          - unlisted
+          - public
+      topic:
+        description: "Optional forced topic (leave blank for trending)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install FFmpeg and Hindi Devanagari fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-noto-core
+
+      - name: Install Python dependencies
+        run: pip install --upgrade pip && pip install -r requirements.txt
+
+      - name: Run YouTube automation pipeline
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+          CHANNEL_NICHE: ${{ vars.CHANNEL_NICHE || 'Amazing Facts in Hindi' }}
+          LANGUAGE: ${{ vars.LANGUAGE || 'hi' }}
+          REGION_CODE: ${{ vars.REGION_CODE || 'IN' }}
+          TTS_VOICE: ${{ vars.TTS_VOICE || 'hi-IN-MadhurNeural' }}
+          TTS_RATE: ${{ vars.TTS_RATE || '+10%' }}
+          YOUTUBE_PRIVACY_STATUS: ${{ github.event.inputs.privacy || vars.YOUTUBE_PRIVACY_STATUS || 'private' }}
+          YOUTUBE_CATEGORY_ID: ${{ vars.YOUTUBE_CATEGORY_ID || '27' }}
+          CONTAINS_SYNTHETIC_MEDIA: ${{ vars.CONTAINS_SYNTHETIC_MEDIA || 'false' }}
+          SUBTITLE_FONT: "Noto Sans Devanagari"
+          KEEP_OUTPUT_VIDEO: "false"
+          FORCED_TOPIC: ${{ github.event.inputs.topic }}
+        run: |
+          if [ -n "$FORCED_TOPIC" ]; then
+            python3 main.py --topic "$FORCED_TOPIC"
+          else
+            python3 main.py
+          fi
+
+      - name: Save updated topic history
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/used_topics.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: record uploaded topic"
+            git push
+          fi
